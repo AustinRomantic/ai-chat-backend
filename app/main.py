@@ -2,6 +2,9 @@ import logging
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -10,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.api.chat import router as chat_router
 from app.api.summary import router as summary_router
 from app.api.conversation import router as conversation_router
+from app.api.auth import router as auth_router
 from app.core.config import settings
 from app.core.exceptions import BizException
 from app.db.session import get_db
@@ -27,6 +31,30 @@ app = FastAPI(
     version=settings.app_version,
     debug=settings.debug,
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request,
+    exc: RequestValidationError,
+):
+    if request.method == "POST" and request.url.path == "/auth/register":
+        errors = [
+            {key: value for key, value in error.items() if key != "input"}
+            for error in exc.errors()
+        ]
+
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": jsonable_encoder(errors),
+            },
+        )
+
+    return await request_validation_exception_handler(
+        request,
+        exc,
+    )
 
 
 @app.exception_handler(BizException)
@@ -73,6 +101,7 @@ def root():
         "env": settings.app_env,
     }
 
+
 # 获取版本信息接口
 @app.get("/version")
 def version():
@@ -102,16 +131,20 @@ def health_check():
 @app.get("/health/db")
 def database_health_check(db: Session = Depends(get_db)):
     try:
-        result = db.execute(
-            text(
-                """
+        result = (
+            db.execute(
+                text(
+                    """
                 SELECT
                     1 AS database_health,
                     current_database() AS database_name,
                     current_user AS database_role
                 """
+                )
             )
-        ).mappings().one()
+            .mappings()
+            .one()
+        )
 
         return {
             "status": "ok",
@@ -135,4 +168,4 @@ def database_health_check(db: Session = Depends(get_db)):
 app.include_router(chat_router)
 app.include_router(summary_router)
 app.include_router(conversation_router)
-
+app.include_router(auth_router)
