@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,9 +18,14 @@ class Settings(BaseSettings):
 
     database_url: str = Field(alias="DATABASE_URL")
     db_echo: bool = Field(default=False, alias="DB_ECHO")
+    # SecretStr 让配置对象在普通打印时遮蔽密钥。
+    jwt_secret_key: SecretStr = Field(
+        alias="JWT_SECRET_KEY",
+        min_length=32,
+    )
+
     dev_user_email: str = Field(default="dev@ai-chat.local", alias="DEV_USER_EMAIL")
     dev_user_display_name: str = Field(default="Development User", alias="DEV_USER_DISPLAY_NAME")
-
     dev_user_email: str = Field(
         default="dev@ai-chat.local",
         alias="DEV_USER_EMAIL",

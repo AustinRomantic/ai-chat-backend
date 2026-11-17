@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import (
     BaseModel,
@@ -65,3 +66,45 @@ class UserResponse(BaseModel):
     email: str
     display_name: str
     created_at: datetime
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr = Field(
+        max_length=255,
+    )
+
+    password: str = Field(
+        min_length=8,
+        max_length=128,
+    )
+
+    @field_validator(
+        "email",
+        mode="before",
+    )
+    @classmethod
+    def normalize_email(
+        cls,
+        value: object,
+    ) -> object:
+        if isinstance(value, str):
+            return value.strip().lower()
+
+    @field_validator("password")
+    @classmethod
+    def reject_blank_password(
+        cls,
+        value: str,
+    ) -> str:
+        if not value:
+            raise ValueError("密码不能为空")
+
+        return value
+
+
+class TokenResponse(BaseModel):
+    access_token: str = Field(
+        min_length=1,
+    )
+
+    token_type: Literal["bearer"] = "bearer"

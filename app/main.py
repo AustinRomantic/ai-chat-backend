@@ -38,7 +38,10 @@ async def validation_exception_handler(
     request: Request,
     exc: RequestValidationError,
 ):
-    if request.method == "POST" and request.url.path == "/auth/register":
+    if request.method == "POST" and request.url.path in {
+        "/auth/register",
+        "/auth/login",
+    }:
         errors = [
             {key: value for key, value in error.items() if key != "input"}
             for error in exc.errors()
