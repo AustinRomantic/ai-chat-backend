@@ -1,3 +1,5 @@
+import uuid
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -43,3 +45,9 @@ def get_user_by_email_case_insensitive(
     )
 
     return db.scalar(statement)
+
+def get_user_by_id(
+    db: Session,
+    user_id: uuid.UUID,
+) -> User | None:
+    return db.get(User, user_id)
