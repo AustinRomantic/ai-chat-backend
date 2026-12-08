@@ -9,6 +9,8 @@ from app.services.chat_service import (
     generate_reply_stream,
     prepare_chat,
 )
+from app.api.dependencies import get_current_user
+from app.models.user import User
 
 
 router = APIRouter(
@@ -24,9 +26,11 @@ router = APIRouter(
 def chat(
     request: ChatRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     return generate_reply(
         db=db,
+        user_id=current_user.id,
         conversation_id=request.conversation_id,
         message=request.message,
     )
@@ -36,9 +40,11 @@ def chat(
 def chat_stream(
     request: ChatRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     prepared_chat = prepare_chat(
         db=db,
+        user_id=current_user.id,
         conversation_id=request.conversation_id,
         message=request.message,
     )

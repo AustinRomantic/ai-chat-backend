@@ -1,8 +1,12 @@
 from collections.abc import Generator
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.services.llm_service import llm_service
+
+
+pytestmark = pytest.mark.usefixtures("authenticate_client")
 
 
 def create_conversation(

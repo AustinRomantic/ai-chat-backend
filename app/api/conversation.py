@@ -13,6 +13,8 @@ from app.schemas.conversation import (
 )
 from app.schemas.message import MessageListResponse
 from app.services import conversation_service
+from app.api.dependencies import get_current_user
+from app.models.user import User
 
 
 router = APIRouter(
@@ -29,10 +31,12 @@ router = APIRouter(
 def create_conversation(
     payload: ConversationCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     return conversation_service.create_conversation(
         db=db,
         payload=payload,
+        user_id=current_user.id,
     )
 
 
@@ -48,9 +52,11 @@ def list_conversations(
         alias="status",
     ),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     return conversation_service.list_conversations(
         db=db,
+        user_id=current_user.id,
         page=page,
         page_size=page_size,
         status=status_filter,
@@ -66,9 +72,11 @@ def list_conversation_messages(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     return conversation_service.list_conversation_messages(
         db=db,
+        user_id=current_user.id,
         conversation_id=conversation_id,
         page=page,
         page_size=page_size,
@@ -82,9 +90,11 @@ def list_conversation_messages(
 def get_conversation(
     conversation_id: uuid.UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     return conversation_service.get_conversation(
         db=db,
+        user_id=current_user.id,
         conversation_id=conversation_id,
     )
 
@@ -97,9 +107,11 @@ def update_conversation(
     conversation_id: uuid.UUID,
     payload: ConversationUpdate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     return conversation_service.update_conversation(
         db=db,
+        user_id=current_user.id,
         conversation_id=conversation_id,
         payload=payload,
     )
@@ -112,9 +124,11 @@ def update_conversation(
 def delete_conversation(
     conversation_id: uuid.UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> Response:
     conversation_service.delete_conversation(
         db=db,
+        user_id=current_user.id,
         conversation_id=conversation_id,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

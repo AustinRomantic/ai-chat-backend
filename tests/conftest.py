@@ -73,3 +73,25 @@ def reset_test_database() -> Generator[None, None, None]:
 def client() -> Generator[TestClient, None, None]:
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def bearer_headers(client):
+    def issue_headers(email: str) -> dict[str, str]:
+        credentials = {"email": email, "password": "Day26-Practice!"}
+        registered = client.post(
+            "/auth/register",
+            json={**credentials, "display_name": "Day 26 测试用户"},
+        )
+        assert registered.status_code == 201
+
+        logged_in = client.post("/auth/login", json=credentials)
+        assert logged_in.status_code == 200
+        return {"Authorization": f"Bearer {logged_in.json()['access_token']}"}
+
+    return issue_headers
+
+
+@pytest.fixture
+def authenticate_client(client, bearer_headers) -> None:
+    client.headers.update(bearer_headers("day26-owner@example.com"))

@@ -180,6 +180,7 @@ def test_database_failure_returns_safe_error(
     assert "internal database detail" not in response.text
 
 
+@pytest.mark.usefixtures("authenticate_client")
 def test_other_route_keeps_validation_response(
     client,
 ) -> None:

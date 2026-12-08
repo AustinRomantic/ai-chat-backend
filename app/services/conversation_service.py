@@ -4,13 +4,11 @@ import uuid
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.core.exceptions import BizException
 from app.models.conversation import Conversation
 from app.repositories import (
     conversation_repository,
     message_repository,
-    user_repository,
 )
 from app.schemas.conversation import (
     ConversationCreate,
@@ -19,22 +17,6 @@ from app.schemas.conversation import (
 
 
 logger = logging.getLogger(__name__)
-
-
-def _get_development_user(db: Session):
-    user = user_repository.get_user_by_email(
-        db,
-        settings.dev_user_email,
-    )
-
-    if user is None:
-        raise BizException(
-            message="开发用户不存在，请先执行 seed_dev_user 脚本",
-            code=500,
-            error_code="DEVELOPMENT_USER_NOT_FOUND",
-        )
-
-    return user
 
 
 def _get_owned_conversation_or_raise(
@@ -59,14 +41,14 @@ def _get_owned_conversation_or_raise(
 
 def create_conversation(
     db: Session,
+    user_id: uuid.UUID,
     payload: ConversationCreate,
 ) -> Conversation:
-    user = _get_development_user(db)
 
     try:
         conversation = conversation_repository.create_conversation(
             db=db,
-            user_id=user.id,
+            user_id=user_id,
             title=payload.title,
             system_prompt=payload.system_prompt,
         )
@@ -86,18 +68,18 @@ def create_conversation(
 
 def list_conversations(
     db: Session,
+    user_id: uuid.UUID,
     page: int,
     page_size: int,
     status: str | None,
 ) -> dict:
-    user = _get_development_user(db)
 
     items, total = conversation_repository.list_conversations(
         db=db,
-        user_id=user.id,
         page=page,
-        page_size=page_size,
+        user_id=user_id,
         status=status,
+        page_size=page_size,
     )
 
     return {
@@ -110,25 +92,25 @@ def list_conversations(
 
 def get_conversation(
     db: Session,
+    user_id: uuid.UUID,
     conversation_id: uuid.UUID,
 ) -> Conversation:
-    user = _get_development_user(db)
     return _get_owned_conversation_or_raise(
         db=db,
-        user_id=user.id,
+        user_id=user_id,
         conversation_id=conversation_id,
     )
 
 
 def update_conversation(
     db: Session,
+    user_id: uuid.UUID,
     conversation_id: uuid.UUID,
     payload: ConversationUpdate,
 ) -> Conversation:
-    user = _get_development_user(db)
     conversation = _get_owned_conversation_or_raise(
         db=db,
-        user_id=user.id,
+        user_id=user_id,
         conversation_id=conversation_id,
     )
 
@@ -156,12 +138,12 @@ def update_conversation(
 
 def delete_conversation(
     db: Session,
+    user_id: uuid.UUID,
     conversation_id: uuid.UUID,
 ) -> None:
-    user = _get_development_user(db)
     conversation = _get_owned_conversation_or_raise(
         db=db,
-        user_id=user.id,
+        user_id=user_id,
         conversation_id=conversation_id,
     )
 
@@ -184,14 +166,14 @@ def delete_conversation(
 
 def list_conversation_messages(
     db: Session,
+    user_id: uuid.UUID,
     conversation_id: uuid.UUID,
     page: int,
     page_size: int,
 ) -> dict:
-    user = _get_development_user(db)
     conversation = _get_owned_conversation_or_raise(
         db=db,
-        user_id=user.id,
+        user_id=user_id,
         conversation_id=conversation_id,
     )
 

@@ -83,6 +83,7 @@ def build_chat_messages(
 
 def prepare_chat(
     db: Session,
+    user_id: uuid.UUID,
     conversation_id: uuid.UUID,
     message: str,
 ) -> PreparedChat:
@@ -90,6 +91,7 @@ def prepare_chat(
 
     conversation = conversation_service.get_conversation(
         db=db,
+        user_id=user_id,
         conversation_id=conversation_id,
     )
 
@@ -215,11 +217,13 @@ def save_assistant_message(
 
 def generate_reply(
     db: Session,
+    user_id: uuid.UUID,
     conversation_id: uuid.UUID,
     message: str,
 ) -> ChatResponse:
     prepared_chat = prepare_chat(
         db=db,
+        user_id=user_id,
         conversation_id=conversation_id,
         message=message,
     )

@@ -1,4 +1,8 @@
+import pytest
 from fastapi.testclient import TestClient
+
+
+pytestmark = pytest.mark.usefixtures("authenticate_client")
 
 
 def test_conversation_crud(
