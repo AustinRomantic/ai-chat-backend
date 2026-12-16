@@ -2,12 +2,12 @@
 
 AI Chat Backend 是一个基于 FastAPI、PostgreSQL 和大语言模型 API 构建的 AI Chat 后端学习项目。
 
-当前版本为 `v0.3.0`，已从无状态 LLM 调用升级为支持用户、会话、消息持久化、数据库多轮上下文和 SSE 流式回答的完整后端系统。
+当前版本为 `v0.4.0`。项目支持账号注册、密码登录、JWT 鉴权和多用户会话隔离。用户可在自己的会话中使用普通 Chat 或 SSE，并从 PostgreSQL 读取聊天历史。
 
 ## 当前版本
 
 ```text
-v0.3.0
+v0.4.0
 ```
 
 ## 核心能力
@@ -60,12 +60,26 @@ v0.3.0
 - pytest 自动化测试
 - 独立测试数据库保护
 
+### v0.4.0：用户认证与多用户会话
+
+- 注册用户使用 Argon2 哈希存储密码。
+- 邮箱密码登录后签发带有效期的 JWT。
+- `GET /auth/me` 返回当前用户的公开信息。
+- 会话管理、消息历史、普通 Chat 和 SSE 按当前用户隔离。
+- 普通 Chat 失败、SSE 中断或空回复时保留用户提问。
+- 自动化测试覆盖认证、越权拦截和聊天失败回归。
+
 ## 系统架构
 
 ```text
 Client
   │
+  ├── Auth REST API → Auth Service → Repository → PostgreSQL
+  │       注册 / 登录 / 查看当前用户
+  │
   ├── Conversation REST API
+  │       ↓
+  │   Bearer JWT → 当前用户
   │       ↓
   │   Conversation Service
   │       ↓
@@ -77,7 +91,9 @@ Client
   │
   └── Chat API
           ↓
-      读取 Conversation
+      Bearer JWT → 当前用户
+          ↓
+      读取当前用户的 Conversation
           ↓
       读取最近历史消息
           ↓
@@ -108,9 +124,12 @@ Conversation 1 ─────── N Message
 id
 email
 display_name
+password_hash
 created_at
 updated_at
 ```
+
+`password_hash` 只在服务端使用，不出现在接口响应中。历史开发用户的该字段可为空，不能用来登录。
 
 ### Conversation
 
@@ -197,6 +216,8 @@ SSE 流式回答不会逐 Token 写入数据库：
 - Alembic
 - OpenAI SDK
 - DeepSeek OpenAI-compatible API
+- pwdlib / Argon2
+- PyJWT
 - SSE
 - pytest
 
@@ -206,17 +227,21 @@ SSE 流式回答不会逐 Token 写入数据库：
 ai-chat-backend/
 ├── alembic/
 │   ├── versions/
-│   │   └── 1026c78a0231_create_user_conversation_message_tables.py
+│   │   ├── 1026c78a0231_create_user_conversation_message_tables.py
+│   │   └── 20261027a001_add_user_password_hash.py
 │   ├── env.py
 │   └── script.py.mako
 ├── app/
 │   ├── api/
+│   │   ├── auth.py
 │   │   ├── chat.py
 │   │   ├── conversation.py
+│   │   ├── dependencies.py
 │   │   └── summary.py
 │   ├── core/
 │   │   ├── config.py
-│   │   └── exceptions.py
+│   │   ├── exceptions.py
+│   │   └── security.py
 │   ├── db/
 │   │   ├── base.py
 │   │   └── session.py
@@ -229,11 +254,13 @@ ai-chat-backend/
 │   │   ├── conversation_repository.py
 │   │   └── message_repository.py
 │   ├── schemas/
+│   │   ├── auth.py
 │   │   ├── chat.py
 │   │   ├── conversation.py
 │   │   ├── message.py
 │   │   └── summary.py
 │   ├── services/
+│   │   ├── auth_service.py
 │   │   ├── chat_service.py
 │   │   ├── conversation_service.py
 │   │   ├── llm_service.py
@@ -246,8 +273,12 @@ ai-chat-backend/
 │   └── test_orm.py
 ├── tests/
 │   ├── conftest.py
+│   ├── test_auth.py
 │   ├── test_chat.py
-│   └── test_conversations.py
+│   ├── test_conversations.py
+│   ├── test_current_user.py
+│   ├── test_security.py
+│   └── test_user_isolation.py
 ├── .env.example
 ├── .gitignore
 ├── alembic.ini
@@ -268,8 +299,11 @@ ai-chat-backend/
 
 ### 1. 进入项目
 
+如果尚未拉取项目，先执行 `git clone https://github.com/AustinRomantic/ai-chat-backend.git`。
+然后在仓库的上一级目录执行：
+
 ```bash
-cd /Users/duanjiqiang/Desktop/Enn/backend/ai-chat-backend
+cd ai-chat-backend
 ```
 
 ### 2. 创建虚拟环境
@@ -336,17 +370,25 @@ healthy
 
 ### 6. 创建环境变量
 
+仅当本地尚无 `.env` 时复制模板：
+
 ```bash
 cp .env.example .env
 ```
 
 编辑 `.env`，填写：
 
-- 真实 `LLM_API_KEY`
-- 本地 PostgreSQL 密码
-- 测试数据库地址
+- `DATABASE_URL`：开发库连接地址，用实际的本地 PostgreSQL 密码替换占位符。
+- `TEST_DATABASE_URL`：独立测试库的连接地址，仅在运行自动化测试时使用。
+- `LLM_API_KEY`：仅在实际调用模型时填写真实密钥。
+- `JWT_SECRET_KEY`：必填，至少 32 个字符。首次配置时执行下方命令，把输出填到本地 `.env`。
+- `APP_VERSION`：如果沿用旧的 `.env`，把版本值改为 `0.4.0`。
 
-`.env` 包含敏感信息，不允许提交到 Git。
+```bash
+python -c 'import secrets; print(secrets.token_urlsafe(32))'
+```
+
+`.env` 包含敏感信息，不允许提交到 Git。`.env.example` 里的 JWT 密钥占位应留空。
 
 ### 7. 执行数据库迁移
 
@@ -361,25 +403,7 @@ alembic current
 alembic check
 ```
 
-### 8. 初始化开发用户
-
-```bash
-python3 -m scripts.seed_dev_user
-```
-
-首次执行：
-
-```text
-dev_user_status=created
-```
-
-再次执行：
-
-```text
-dev_user_status=already_exists
-```
-
-### 9. 启动 FastAPI
+### 8. 启动 FastAPI
 
 ```bash
 python3 -m uvicorn app.main:app --reload
@@ -403,12 +427,21 @@ ReDoc：
 http://127.0.0.1:8000/redoc
 ```
 
+### 9. 注册、登录并授权
+
+1. 在 [Swagger](http://127.0.0.1:8000/docs) 展开 `POST /auth/register`，点击 **Try it out**，填写邮箱、昵称和至少 8 个字符的密码。
+2. 调用 `POST /auth/login`，使用相同的邮箱和密码。复制响应中的 `access_token`。
+3. 点击页面上方的 **Authorize**，只粘贴 Token 的值，无需加 `Bearer` 前缀。确认后请求 `GET /auth/me`，应返回刚注册的用户。
+4. 调用 `POST /conversations` 创建会话，再把返回的 `id` 用于 `POST /chat` 或 `POST /chat/stream`。
+
+`scripts/seed_dev_user.py` 仅用于早期 ORM 练习。它创建的 `dev@ai-chat.local` 没有登录密码，不需要在新版启动流程中初始化。
+
 ## 环境变量
 
 ```env
 APP_NAME=AI Chat Backend
 APP_ENV=dev
-APP_VERSION=0.3.0
+APP_VERSION=0.4.0
 DEBUG=true
 
 LLM_PROVIDER=deepseek
@@ -426,6 +459,8 @@ TEST_DATABASE_URL=postgresql+psycopg://ai_chat_user:replace-with-password@127.0.
 
 DEV_USER_EMAIL=dev@ai-chat.local
 DEV_USER_DISPLAY_NAME=开发用户
+
+JWT_SECRET_KEY=
 ```
 
 配置说明：
@@ -444,8 +479,8 @@ DEV_USER_DISPLAY_NAME=开发用户
 - `DATABASE_URL`：开发数据库连接
 - `DB_ECHO`：是否输出 SQL 日志
 - `TEST_DATABASE_URL`：自动化测试数据库连接
-- `DEV_USER_EMAIL`：当前开发用户邮箱
-- `DEV_USER_DISPLAY_NAME`：当前开发用户名称
+- `JWT_SECRET_KEY`：本地 JWT 签名与验签密钥，至少 32 个字符
+- `DEV_USER_EMAIL`、`DEV_USER_DISPLAY_NAME`：旧版 ORM 练习脚本和测试使用的开发用户配置
 
 ## API 说明
 
@@ -494,9 +529,31 @@ curl http://127.0.0.1:8000/version
 ```json
 {
   "app_name": "AI Chat Backend",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "env": "dev"
 }
+```
+
+## Auth API
+
+| 接口 | 请求字段或凭证 | 成功状态 |
+| --- | --- | --- |
+| `POST /auth/register` | `email`、`display_name`、`password` | `201` |
+| `POST /auth/login` | `email`、`password` | `200`，返回 `access_token` 和 `token_type` |
+| `GET /auth/me` | Bearer Token | `200`，返回当前用户公开信息 |
+
+会话、消息历史、普通 Chat 和 SSE 请求都需要携带登录返回的 Token。
+
+```http
+Authorization: Bearer <access_token>
+```
+
+Swagger 中先调用 `/auth/login`，再点 **Authorize**，粘贴 `access_token` 的值。凭证无效或缺失时返回 `401`，当前用户访问不到的会话返回 `404 CONVERSATION_NOT_FOUND`。
+
+运行下面的 curl 示例前，先在同一个终端执行这条命令，粘贴登录后的 Token，再按回车。输入不会显示：
+
+```bash
+read -rs ACCESS_TOKEN
 ```
 
 ## Conversation API
@@ -520,6 +577,7 @@ POST /conversations
 
 ```bash
 curl -i -X POST http://127.0.0.1:8000/conversations \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "title": "AI 全栈学习会话",
@@ -620,6 +678,7 @@ POST /chat
 CONVERSATION_ID="替换为真实会话 UUID"
 
 curl -i -X POST http://127.0.0.1:8000/chat \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d "{
     \"conversation_id\": \"$CONVERSATION_ID\",
@@ -637,6 +696,7 @@ POST /chat/stream
 
 ```bash
 curl -N -X POST http://127.0.0.1:8000/chat/stream \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d "{
     \"conversation_id\": \"$CONVERSATION_ID\",
@@ -654,13 +714,10 @@ event: message
 data: {"content":"事务"}
 
 event: done
-data: {
-  "message":"[DONE]",
-  "conversation_id":"...",
-  "user_message_id":"...",
-  "assistant_message_id":"..."
-}
+data: {"message":"[DONE]","conversation_id":"...","user_message_id":"...","assistant_message_id":"..."}
 ```
+
+`done` 表示完整回答已写入数据库。若连接已进入流式响应，而模型中断或返回空内容，则收到 `event: error` 而非 `done`，历史只保留本轮用户提问，不保存部分助手回答。鉴权和会话归属检查在流式响应开始前完成，失败时直接返回 HTTP `401` 或 `404`。
 
 ### 多轮上下文
 
@@ -736,6 +793,9 @@ python3 -m pytest -v
 
 当前测试覆盖：
 
+- 注册、登录、密码哈希与敏感输入脱敏
+- `/auth/me`，以及缺失、无效和过期 Token
+- 多账号会话隔离与越权拦截
 - Conversation 创建、查询、更新、删除
 - Conversation 分页
 - 普通 Chat 消息持久化
@@ -743,6 +803,7 @@ python3 -m pytest -v
 - SSE 完整回答持久化
 - 归档会话禁止聊天
 - 不存在会话返回 404
+- 普通 Chat 连接失败、SSE 中断和空回复时仅保留用户问题
 
 测试使用 Mock LLM，不调用真实模型，不消耗 Token。
 
@@ -752,7 +813,7 @@ python3 -m pytest -v
 ai_chat_test_db
 ```
 
-`tests/conftest.py` 包含防误删检查，禁止测试连接开发数据库。
+`tests/conftest.py` 会在每条测试前后重建或删除测试业务表。请确保 `TEST_DATABASE_URL` 指向自己的专用测试库，不要填开发库或存有真实数据的数据库。
 
 `pytest.ini` 将自动化测试范围限制在：
 
@@ -785,6 +846,7 @@ python3 -m scripts.test_llm
 运行 ORM 学习脚本：
 
 ```bash
+python3 -m scripts.seed_dev_user
 python3 -m scripts.test_orm
 ```
 
@@ -815,9 +877,10 @@ alembic check
 
 常见错误码：
 
+- `EMAIL_ALREADY_REGISTERED`
+- `INVALID_CREDENTIALS`
 - `CONVERSATION_NOT_FOUND`
 - `CONVERSATION_ARCHIVED`
-- `DEVELOPMENT_USER_NOT_FOUND`
 - `INVALID_CHAT_CONTENT`
 - `USER_MESSAGE_SAVE_FAILED`
 - `ASSISTANT_MESSAGE_SAVE_FAILED`
@@ -833,14 +896,13 @@ alembic check
 - `LLM_EMPTY_RESPONSE`
 - `LLM_CALL_FAILED`
 
+保护接口的 Bearer 凭证验证失败时，返回 HTTP `401`、`WWW-Authenticate: Bearer` 和包含 `detail` 的响应。请求参数校验失败时返回 `422`。
+
 ## 当前版本边界
 
-v0.3.0 暂未实现：
+`v0.4.0` 暂未实现：
 
-- 用户注册和登录
-- JWT 鉴权
-- 真实多用户身份
-- 角色和权限
+- 角色、管理员权限和 Token 刷新
 - Prompt 模板管理
 - Token 用量统计
 - 模型调用记录
@@ -852,13 +914,7 @@ v0.3.0 暂未实现：
 - Agent Workflow
 - 评测和观测
 
-当前所有 API 使用 `.env` 中配置的开发用户：
-
-```text
-DEV_USER_EMAIL
-```
-
-因此当前版本仅适用于学习和本地开发，不适合直接部署到生产环境。
+当前版本适用于学习和本地开发，不适合直接部署到生产环境。
 
 ## 版本规划
 
@@ -872,9 +928,9 @@ DEV_USER_EMAIL
 ## 安全说明
 
 - 不要提交 `.env`
-- 不要在日志中输出 API Key
+- 不要在日志或截图中输出 API Key、JWT 密钥、密码或 Token
 - 不要在接口中返回数据库连接字符串
 - 正式环境应关闭 `DEBUG`
-- 正式环境必须替换开发用户机制
+- 不同环境应使用独立的 JWT 签名密钥
 - 正式环境应使用强数据库密码
 - 数据库 Migration 应作为独立部署步骤执行
